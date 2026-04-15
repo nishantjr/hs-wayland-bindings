@@ -200,13 +200,6 @@ renderInterface r enumMap i@(Interface iface _ desc evs _ enums _) =
                   then []
                   else renderRequest (roleRender r i) iface
       hsIface   = toHsType iface
-      addListen = if null evs || r == Server
-                  then []
-                  else
-                    [ "foreign import ccall \"ffi_" <> iface <> "_add_listener\""
-                    , "  "  <> iface <> "_add_listener :: Ptr " <> hsIface <>
-                      " -> Ptr " <> hsIface <> "Listener -> Ptr () -> IO CInt"
-                    ]
   in (,) rendEnums $ T.unlines $
      [ formatHaddockSec $ hsIface
      , formatTopLevelComment desc
@@ -217,7 +210,19 @@ renderInterface r enumMap i@(Interface iface _ desc evs _ enums _) =
 
 -- | Render a 'SolvedProtocol'.
 renderProtocol :: Role -> SolvedProtocol -> [(Text, Text)]
-renderProtocol r (SolvedProtocol _ _ ifaces _ enumMap) = map (renderInterface r enumMap) ifaces
+renderProtocol r (SolvedProtocol pName _ ifaces _ enumMap) =
+  let protocolEvents =
+        [ (toHsType $ ifaceName iface) <> " " <> -- constructor
+          (toHsType $ ifaceName iface) <> "Event"
+        -- TODO: Add description
+        | iface <- ifaces]
+      protocolEventsTxt =
+        case protocolEvents of
+          [] -> T.empty
+          (fs) -> "data " <> (toHsType pName) <> " =\n" <>
+                  "    " <> (T.intercalate "\n  | " fs)
+  in map (renderInterface r enumMap) ifaces
+     ++ [(T.empty, protocolEventsTxt)]
 
 roleRender :: Role -> Interface -> RoleRender
 roleRender Client (Interface iface _ _ evs reqs _ _) =
