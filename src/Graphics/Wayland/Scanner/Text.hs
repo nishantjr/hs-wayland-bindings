@@ -83,10 +83,6 @@ formatHaddockSubSec t =
   , "-- $"   <> T.replace " " "_" t
   ]
 
-formatArgs :: [Text] -> Text
-formatArgs [] = ""
-formatArgs as = T.intercalate "\n    -> " as
-
 formatArgComment :: Text -> Text
 formatArgComment "" = ""
 formatArgComment c = "-- ^ " <> haddockIdent c
@@ -99,6 +95,15 @@ formatTopLevelComment c =
   , T.intercalate "\n\n" $ map (wordWrap 80) $ T.lines c
   , "-}"
   ]
+
+formatMessageComment :: Text -> Text
+formatMessageComment "" = ""
+formatMessageComment c =
+  unlines'
+  [ "-- |"
+  , T.intercalate "\n\n -- " $ map (wordWrap 80) $ T.lines c
+  ]
+
 
 formatHaddockHeader :: Name -> Text -> Text
 formatHaddockHeader name desc =

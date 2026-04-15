@@ -33,8 +33,8 @@ renderArg iface arg =
     (ArgValue  d  (TInt  e)  ) -> maybe "Int32"  formatEnum e  <> " " <> formatArgComment d
     (ArgValue  d  (TUint e)  ) -> maybe "Word32" formatEnum e  <> " " <> formatArgComment d
     (ArgValue  d   TFixed    ) -> "Int32 "       <> formatArgComment d
-    (ArgValue  d  (TString b)) -> "CString "     <> formatArgComment (d <> maybeNull b)
-    (ArgValue  d   TFd       ) -> "CInt "        <> formatArgComment d
+    (ArgValue  d  (TString b)) -> "String "      <> formatArgComment (d <> maybeNull b)
+    (ArgValue  d   TFd       ) -> "Int "         <> formatArgComment d
     (ArgArray  d             ) -> "Ptr WlArray " <> formatArgComment d
   where
     maybeNull b = if b then " __Maybe @NULL@__" else ""
@@ -42,6 +42,11 @@ renderArg iface arg =
       case T.splitOn "." e of
         [x,y] -> T.toUpper $ x     <> "_" <> y
         _     -> T.toUpper $ iface <> "_" <> e
+
+formatArgs :: [Text] -> Text
+formatArgs [] = ""
+formatArgs as = indent <> (T.intercalate indent as)
+     where indent = "\n        "
 
 -- | Name is the iface name
 renderReturn :: Name -> Maybe ObjectType -> Text
@@ -164,34 +169,51 @@ renderListener (RoleRender _ rmsgs _ _ _ structSuffix _ _) iface =
      , "data " <> structName <> " = " <> structName
      ] ++ fieldsTxt
 
+
+-- | Render the Message for the interface
+renderMessage :: RoleRender -> Name -> [Text]
+renderMessage (RoleRender _ []  _ _ _ _ _ _) _ = []
+renderMessage (RoleRender _ rmsgs _ _ _ _ _ _) iface =
+  let hsIface = toHsType iface
+      fieldName name = iface <> "_" <> name
+      structName = hsIface <> "Event" -- TODO: These are hardcoded for Clients.
+      fields =
+        [    toHsType name <> " " <> hsIface
+          <> formatArgs (map (renderArg iface) args)
+        -- TODO: Add description
+        | (Message name desc args _since) <- rmsgs]
+      fieldsTxt =
+        case fields of
+          [] -> []
+          (f:fs) -> "    " <>  f : map ("  | " <>) fs
+  in [ formatHaddockSubSec (toHsType iface <> " Message")
+     , "data " <> structName <> " = "
+     ] ++ fieldsTxt
+
 -- | Render an 'Interface': produce the 'enum's and the generated
 -- file.
 renderInterface :: Role -> EnumMap -> Interface -> (Text,Text)
 renderInterface r enumMap i@(Interface iface _ desc evs _ enums _) =
-  let callbacks = renderCallback (roleRender r i) iface
-      listener  = renderListener (roleRender r i) iface
+  let events    = renderMessage (roleRender r i) iface
       rendEnums = T.unlines $ map (renderEnum enumMap iface) enums
-      storable  = renderStorable (roleRender r i) iface
       requests  = if r == Server && iface == "wl_display"
                   then []
                   else renderRequest (roleRender r i) iface
-      ifacePtr  = [ "foreign import ccall \"&" <> iface <> "_interface\""
-                  , "  " <> iface <> "_interface :: Ptr WlInterface"
-                  ]
+      hsIface   = toHsType iface
       addListen = if null evs || r == Server
                   then []
                   else
                     [ "foreign import ccall \"ffi_" <> iface <> "_add_listener\""
-                    , "  "  <> iface <> "_add_listener :: Ptr " <> toHsType iface <>
-                      " -> Ptr " <> toHsType iface <> "Listener -> Ptr () -> IO CInt"
+                    , "  "  <> iface <> "_add_listener :: Ptr " <> hsIface <>
+                      " -> Ptr " <> hsIface <> "Listener -> Ptr () -> IO CInt"
                     ]
-
   in (,) rendEnums $ T.unlines $
-     [ formatHaddockSec $ toHsType iface
+     [ formatHaddockSec $ hsIface
      , formatTopLevelComment desc
      , if iface `elem` ["wl_display", "wl_registry"]
-       then "" else "data " <> toHsType iface
-     ] ++ listener ++ storable ++ callbacks ++ requests ++ ifacePtr ++ addListen
+       then "" else "data C" <> hsIface <> "; type " <> hsIface <> " = Ptr " <> hsIface
+     ]
+     ++ events
 
 -- | Render a 'SolvedProtocol'.
 renderProtocol :: Role -> SolvedProtocol -> [(Text, Text)]
